@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>BetFicticio — Partidos con resultados aleatorios</title>
+  <style>
+    :root{--green:#027a48;--red:#c4411e;--muted:#6b6b6b}
+    body{font-family:Inter,Arial,Helvetica,sans-serif;background:#f3f6f8;margin:0;padding:0}
+    header{background:#0b2330;color:#fff;padding:20px;text-align:center}
+    header h1{margin:0;font-size:20px}
+    main{max-width:980px;margin:20px auto;padding:16px}
+    .top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+    .saldo{background:#fff;padding:12px 16px;border-radius:8px;box-shadow:0 1px 6px rgba(0,0,0,0.08)}
+    .saldo strong{color:var(--green);font-size:1.2rem}
+    .panel{display:grid;grid-template-columns:1fr 420px;gap:16px;margin-top:16px}
+    .card{background:#fff;padding:14px;border-radius:8px;box-shadow:0 1px 6px rgba(0,0,0,0.06)}
+    .form-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .form-row label{font-size:0.9rem;color:var(--muted);min-width:60px}
+    select,input[type="number"]{padding:8px;border-radius:6px;border:1px solid #ddd;min-width:120px}
+    button{background:var(--green);color:#fff;border:none;padding:8px 12px;border-radius:6px;cursor:pointer;font-weight:600}
+    button[disabled]{opacity:.6;cursor:not-allowed}
+    .events-list .event{border-bottom:1px solid #eee;padding:12px 0;display:flex;justify-content:space-between;align-items:center}
+    .event .meta{color:var(--muted);font-size:0.9rem;margin-top:6px}
+    .rstatus{display:inline-block;padding:6px 8px;border-radius:6px;background:#eefaf2;color:#0b3;font-weight:600}
+    .rstatus.final{background:#fff2f2;color:var(--red)}
+    .tickets-list .ticket{padding:10px;margin-bottom:8px;border-radius:8px;background:#fafafa;border:1px solid #eee}
+    .ticket .meta{font-size:0.9rem;color:var(--muted)}
+    .ticket .status{float:right;font-weight:700}
+    .status.PENDIENTE{color:#b18f00}
+    .status.GANADA{color:var(--green)}
+    .status.PERDIDA{color:var(--red)}
+    .note{font-size:0.85rem;color:var(--muted);margin-top:8px}
+    .controls{display:flex;gap:8px;align-items:center}
+    .small{font-size:0.85rem;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>BetFicticio — Resultados Aleatorios en Vivo</h1>
+    <p style="margin:6px 0 0;color:#d6eef0">Simulación: partidos con marcador en vivo y resolución automática de apuestas</p>
+  </header>
+
+  <main>
+    <div class="top">
+      <div class="saldo card">
+        Saldo disponible: <strong>$<span id="saldoNum">50.00</span></strong>
+        <div class="small">Dinero ficticio</div>
+      </div>
+      <div class="card controls">
+        <button id="recargarBtn" title="Recargar saldo a $50">Recargar a $50</button>
+        <div class="note">Los partidos generan goles aleatorios durante la simulación y terminan tras un tiempo aleatorio; las apuestas se resuelven al finalizar.</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div>
+        <div class="card">
+          <div style="font-weight:700;margin-bottom:10px">Crear apuesta</div>
+          <form id="formApuesta" onsubmit="return false;">
+            <div class="form-row">
+              <label for="evento">Partido</label>
+              <select id="evento"></select>
+            </div>
+            <div class="form-row" style="margin-top:8px">
+              <label for="mercado">Mercado</label>
+              <select id="mercado"></select>
+            </div>
+            <div class="form-row" style="margin-top:8px">
+              <label for="monto">Monto $</label>
+              <input id="monto" type="number" min="1" step="0.5" placeholder="Ej: 5" />
+              <button id="apostarBtn">Apostar</button>
+            </div>
+            <div id="mensaje" class="note" style="margin-top:10px"></div>
+          </form>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <div style="font-weight:700;margin-bottom:8px">Partidos en vivo</div>
+          <div id="events" class="events-list"></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <div style="font-weight:700;margin-bottom:8px">Historial de apuestas</div>
+          <div id="tickets" class="tickets-list"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // --- Datos iniciales con marcador y estado
+    const eventos = [
+      {
+        id: 1,
+        nombre: "Manchester United vs Chelsea",
+        cuotas: [{desc:"Local",val:2.0},{desc:"Empate",val:3.5},{desc:"Visitante",val:2.6}],
+        homeScore: 0, awayScore: 0,
+        estado: 'PENDIENTE', // PENDIENTE -> LIVE -> FINAL
+        resultado: "Pendiente"
+      },
+      {
+        id: 2,
+        nombre: "Atletico de Madrid vs Valencia",
+        cuotas: [{desc:"Local",val:1.8},{desc:"Empate",val:3.1},{desc:"Visitante",val:4.0}],
+        homeScore: 0, awayScore: 0,
+        estado: 'PENDIENTE',
+        resultado: "Pendiente"
+      },
+      {
+        id: 3,
+        nombre: "Committee FC vs Los Mamporreros",
+        cuotas: [{desc:"Local",val:1.5},{desc:"Empate",val:4.0},{desc:"Visitante",val:5.0}],
+        homeScore: 0, awayScore: 0,
+        estado: 'PENDIENTE',
+        resultado: "Pendiente"
+      }
+    ];
+
+    let saldo = 50.00;
+    let bets = []; // historial de apuestas (tickets)
+    let ticketId = 1;
+
+    // --- Selectores UI
+    const $saldoNum = document.getElementById('saldoNum');
+    const $evento = document.getElementById('evento');
+    const $mercado = document.getElementById('mercado');
+    const $monto = document.getElementById('monto');
+    const $apostarBtn = document.getElementById('apostarBtn');
+    const $mensaje = document.getElementById('mensaje');
+    const $events = document.getElementById('events');
+    const $tickets = document.getElementById('tickets');
+    const $recargarBtn = document.getElementById('recargarBtn');
+
+    function formatMoney(v){ return Number(v).toFixed(2); }
+
+    function renderSaldo(){
+      $saldoNum.textContent = formatMoney(saldo);
+      $apostarBtn.disabled = saldo < 1;
+    }
+
+    function renderEvents(){
+      $events.innerHTML = '';
+      eventos.forEach((e) => {
+        const div = document.createElement('div');
+        div.className = 'event';
+        const estadoClass = e.estado === 'FINAL' ? 'rstatus final' : 'rstatus';
+        const estadoText = (e.estado === 'PENDIENTE' ? 'Por comenzar' : e.estado === 'LIVE' ? 'LIVE' : 'FINAL');
+        const marcador = `${e.homeScore} - ${e.awayScore}`;
+        div.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;width:100%">
+            <div style="max-width:70%"><strong>${e.nombre}</strong>
+              <div class="meta">${e.cuotas.map(q=> `${q.desc} (${q.val})`).join(' | ')}</div>
+              <div class="meta">Marcador: <strong>${marcador}</strong></div>
+            </div>
+            <div style="text-align:right">
+              <div class="${estadoClass}">${estadoText}</div>
+              <div class="meta" style="margin-top:6px">Resultado: ${e.resultado}</div>
+            </div>
+          </div>`;
+        $events.appendChild(div);
+      });
+    }
+
+    function renderEventoSelect(){
+      $evento.innerHTML = '';
+      eventos.forEach((e)=> {
+        const opt = document.createElement('option');
+        opt.value = e.id;
+        opt.textContent = `${e.nombre} — ${e.estado === 'FINAL' ? 'FINAL' : e.estado === 'LIVE' ? 'LIVE' : 'PENDIENTE'}`;
+        $evento.appendChild(opt);
+      });
+      actualizarMercado();
+    }
+
+    function actualizarMercado(){
+      const id = parseInt($evento.value,10);
+      const e = eventos.find(x=>x.id===id);
+      $mercado.innerHTML = '';
+      if(!e) return;
+      // Si partido finalizado, no permitir apostar: mostrar mercados deshabilitados
+      if(e.estado === 'FINAL'){
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'Partido finalizado';
+        $mercado.appendChild(opt);
+        $mercado.disabled = true;
+        $apostarBtn.disabled = true;
+        return;
+      } else {
+        $mercado.disabled = false;
+      }
+      e.cuotas.forEach((q, i) => {
+        const opt = document.createElement('option');
+        opt.value = i; // índice del mercado
+        opt.textContent = `${q.desc} (${q.val})`;
+        $mercado.appendChild(opt);
+      });
+    }
+
+    function renderBets(){
+      if(bets.length===0){
+        $tickets.innerHTML = '<div class="ticket">No has realizado apuestas.</div>';
+        return;
+      }
+      $tickets.innerHTML = bets.slice().reverse().map(b=>{
+        const statusClass = 'status ' + b.status;
+        return `<div class="ticket">
+          <div><strong>${b.partido}</strong> <span class="${statusClass}">${b.status}</span></div>
+          <div class="meta">Mercado: ${b.mercado} @ ${b.cuota} — Monto: $${formatMoney(b.monto)} — Premio posible: $${formatMoney(b.posiblePremio)}</div>
+          <div class="meta">Resultado final: ${b.resultadoFinal ? b.resultadoFinal : 'Pendiente'}</div>
+        </div>`;
+      }).join('');
+    }
+
+    // --- Mensajes
+    function mostrarMensaje(text, tipo=''){
+      $mensaje.textContent = text;
+      $mensaje.className = tipo ? ('note ' + tipo) : 'note';
+      clearTimeout(mostrarMensaje._t);
+      mostrarMensaje._t = setTimeout(()=> $mensaje.textContent = '',7000);
+    }
+
+    // --- Simulación de partidos en vivo
+    // Inicia simulación para cada partido que esté en PENDIENTE
+    function iniciarSimulaciones(){
+      eventos.forEach(ev => {
+        if(ev.estado === 'PENDIENTE'){
+          startMatchSimulation(ev);
+        }
+      });
+    }
+
+    function startMatchSimulation(ev){
+      // Pasa a LIVE y planifica duración aleatoria
+      ev.estado = 'LIVE';
+      ev.resultado = 'En juego';
+      renderEvents();
+
+      // Incrementos aleatorios de goles cada 2-4s
+      const goalInterval = setInterval(()=>{
+        // 40% de probabilidad de que ocurra un gol en este tick
+        if(Math.random() < 0.4){
+          if(Math.random() < 0.5) ev.homeScore += 1; else ev.awayScore += 1;
+          // Actualiza texto de resultado provisional
+          ev.resultado = ev.homeScore > ev.awayScore ? 'Local' : (ev.homeScore < ev.awayScore ? 'Visitante' : 'Empate');
+          renderEvents();
+        }
+      }, 2000 + Math.floor(Math.random()*2000));
+
+      // Duración aleatoria entre 10 y 20 segundos, tras la cual finaliza el partido
+      const dur = 10000 + Math.floor(Math.random()*10000);
+      const finishTimeout = setTimeout(()=>{
+        clearInterval(goalInterval);
+        ev.estado = 'FINAL';
+        // Determinar resultado final por marcador
+        if(ev.homeScore > ev.awayScore) ev.resultado = 'Local';
+        else if(ev.homeScore < ev.awayScore) ev.resultado = 'Visitante';
+        else ev.resultado = 'Empate';
+        renderEvents();
+        // Resolver apuestas pendientes de este partido
+        resolverApuestasDeEvento(ev);
+        // Actualizar select (para deshabilitar apostar en partido finalizado)
+        renderEventoSelect();
+      }, dur);
+
+      // Guardamos referencias por si hace falta cancelar (no absolutamente necesario aquí)
+      ev._sim = {goalInterval, finishTimeout};
+    }
+
+    // Resuelve todas las apuestas pendientes para un evento (cuando finaliza)
+    function resolverApuestasDeEvento(ev){
+      const opcionesMap = {0:'Local',1:'Empate',2:'Visitante'};
+      bets.forEach(ticket => {
+        if(ticket.eventoId === ev.id && ticket.status === 'PENDIENTE'){
+          ticket.resultadoFinal = ev.resultado;
+          if(ticket.mercado === ev.resultado){
+            ticket.status = 'GANADA';
+            // Pagar premio: agregamos posiblePremio al saldo
+            saldo += ticket.posiblePremio;
+          } else {
+            ticket.status = 'PERDIDA';
+            // stake ya fue descontado al apostar; no reembolso
+          }
+        }
+      });
+      renderBets();
+      renderSaldo();
+    }
+
+    // --- Apuesta (al pulsar el botón)
+    function leerFormulario(){
+      const eventoId = parseInt($evento.value,10);
+      const mercadoIdx = parseInt($mercado.value,10);
+      const montoVal = parseFloat($monto.value);
+      return {eventoId, mercadoIdx, montoVal};
+    }
+
+    $apostarBtn.addEventListener('click', function(e){
+      e.preventDefault();
+      const {eventoId, mercadoIdx, montoVal} = leerFormulario();
+      if(Number.isNaN(montoVal) || montoVal <= 0){
+        mostrarMensaje('Ingresa un monto válido (mayor que 0).','error');
+        return;
+      }
+      const ev = eventos.find(x=>x.id===eventoId);
+      if(!ev){
+        mostrarMensaje('Partido no válido.','error'); return;
+      }
+      if(ev.estado === 'FINAL'){
+        mostrarMensaje('No puedes apostar en un partido finalizado.','error'); return;
+      }
+      if(montoVal > saldo){
+        mostrarMensaje('Saldo insuficiente para esa apuesta.','error'); return;
+      }
+      const cuotaObj = ev.cuotas[mercadoIdx];
+      if(!cuotaObj){
+        mostrarMensaje('Mercado no válido.','error'); return;
+      }
+
+      // Descontar stake inmediatamente
+      saldo = Math.max(0, saldo - montoVal);
+      renderSaldo();
+
+      const possible = montoVal * cuotaObj.val;
+      const ticket = {
+        id: ticketId++,
+        eventoId: eventoId,
+        partido: ev.nombre,
+        mercado: cuotaObj.desc,
+        cuota: cuotaObj.val,
+        monto: montoVal,
+        posiblePremio: Number(possible.toFixed(2)),
+        status: 'PENDIENTE',
+        resultadoFinal: null,
+        createdAt: new Date().toISOString()
+      };
+      bets.push(ticket);
+      renderBets();
+      mostrarMensaje(`Apuesta registrada (Ticket #${ticket.id}). Se descontó $${formatMoney(montoVal)}. Posible premio: $${formatMoney(ticket.posiblePremio)}.`, 'success');
+
+      // Si el evento está PENDIENTE (no arrancó), arrancamos su simulación ahora
+      if(ev.estado === 'PENDIENTE'){
+        startMatchSimulation(ev);
+        renderEventoSelect();
+      }
+
+      // Limpiar monto
+      $monto.value = '';
+      renderSaldo();
+    });
+
+    // Recargar saldo (botón)
+    $recargarBtn.addEventListener('click', function(){
+      saldo = 50.00;
+      renderSaldo();
+      mostrarMensaje('Saldo recargado a $50.00','success');
+    });
+
+    // Inicialización
+    function init(){
+      // dejar todos los partidos en PENDIENTE y con marcador 0-0
+      eventos.forEach(e => {
+        e.homeScore = 0; e.awayScore = 0;
+        e.estado = 'PENDIENTE';
+        e.resultado = 'Pendiente';
+      });
+      renderEventoSelect();
+      renderEvents();
+      renderBets();
+      renderSaldo();
+      // Opcional: arrancar simulaciones automáticamente para algunos partidos
+      // iniciarSimulaciones(); // descomenta si quieres que arranquen todos desde el inicio
+    }
+
+    init();
+
+    // Enter para apostar
+    document.getElementById('formApuesta').addEventListener('keydown', function(e){
+      if(e.key === 'Enter'){
+        e.preventDefault();
+        $apostarBtn.click();
+      }
+    });
+  </script>
+</body>
+</html>
